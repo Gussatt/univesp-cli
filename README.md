@@ -1,125 +1,164 @@
 # univesp-cli
 
-A secure, API-first, intelligently built command-line client for **AVA UNIVESP** (Moodle Workplace) written in Python 3.12.
+CLI for pulling courses, grades, deadlines, announcements, and course materials from [AVA UNIVESP](https://ava.univesp.br).
 
-Designed equally for **students in the terminal** (Rich tables, trees, colored deadlines, fast SQLite cache) and **automation / AI agents** (pure UTF-8 `--format json`, Obsidian-compatible `--format markdown`, semantic POSIX exit codes, strict stdout/stderr separation).
+Built in Python 3.12. Talks directly to AVA's Moodle AJAX endpoints where available and parses HTML only for pages where Moodle web services are disabled (gradebooks, forums, course pages, quizzes, certificates). Everything is read-only.
 
----
+## Install
 
-## Features
-
-- **Domain-Aware Authentication (`auth login`, `status`, `logout`):**
-  - Automatic route detection mirroring `ava.univesp.br/custom/univesp_login.php` (`@aluno.univesp.br` -> SimpleSAMLphp SSO via `login.univesp.br`; CPF/external emails -> local Moodle login).
-  - Encrypted session cache at rest (Fernet AES+HMAC, atomic `0600` writes, OS Keyring master key when available, automatic TTL expiry and transparent single-retry re-auth).
-  - Never accepts plaintext passwords on CLI flags (supports OS Keyring, `$UNIVESP_USERNAME`/`$UNIVESP_PASSWORD`, interactive `getpass`, or `--password-stdin`).
-- **API-First with Resilient DOM Parsers:**
-  - Uses Moodle Workplace's native JSON endpoints (`core_courseformat_get_state`, `core_course_get_enrolled_courses_by_timeline_classification`, `core_calendar_*`, `message_popup_*`, `core_message_*`, `core_user_*`) wherever enabled.
-  - Parses gradebooks, announcements (*Avisos*), pages, quizzes, and certificates via BeautifulSoup4 + `lxml`.
-- **Smart Course Resolver:** Pass numeric course IDs (`20129`), discipline codes (`DPA005`, `mmb002`), or accent-insensitive name substrings (`acessibilidade`, `matematica`).
-- **Course Materials, Vault Diff & Obsidian Export:**
-  - Scan course pages to extract YouTube videoaulas (paired with *Audiodescrição* and *Slides de Apoio*), PDFs, REAs, and certificates.
-  - Compare AVA materials directly against a local Obsidian vault (`courses diff DPA005 ~/vault/05 Projects/univesp/DPA005`).
-  - Export full course snapshots to Obsidian-ready Markdown (`courses export`) or JSON.
-- **Safe Downloads (`download cert|pdfs|transcripts`):**
-  - Download official UNIVESP course certificate PDFs (with `%PDF-` header verification), lecture PDFs/slides (host allowlist + size caps + path-traversal protection), and deduplicated Portuguese YouTube VTT transcripts with Obsidian block IDs (`yt-dlp`).
-- **Unified Daily Academic Briefing (`audit`):**
-  - Single command aggregating active courses, pending activities, overdue/upcoming deadlines, unread notifications & messages, recent course notices, overview grades, and available certificates.
-
----
-
-## Installation
+Requires Python 3.12+.
 
 ```bash
-# Standard install (with media extras for YouTube transcripts & PDF tools)
-pip install -e ".[media]"
-
-# Development install (adds pytest, respx, ruff, mypy)
-pip install -e ".[media,dev]"
+git clone https://github.com/Gussatt/univesp-cli.git
+cd univesp-cli
+pip install -e .
 ```
 
-Both `univesp` and `univesp-cli` console entry points are installed on `PATH`.
-
----
-
-## Quickstart
+Include `yt-dlp` and `pypdf` if you want YouTube transcript downloads:
 
 ```bash
-# 1. Authenticate (uses $UNIVESP_USERNAME / $UNIVESP_PASSWORD or interactive prompt)
-univesp auth login --save-keyring
+pip install -e ".[media]"
+```
+
+This installs both `univesp` and `univesp-cli` on your `PATH`.
+
+## Auth
+
+```bash
+univesp auth login
+```
+
+`@aluno.univesp.br` accounts go through UNIVESP's SimpleSAMLphp flow (`login.univesp.br`). CPF and external email accounts use Moodle's local login. Microsoft Entra SSO accounts (`@univesp.br` and staff/tutor subdomains) are not supported because they require interactive browser OAuth.
+
+There is no `--password` flag. Pass credentials via:
+- Interactive prompt (`univesp auth login`)
+- OS keyring (`univesp auth login --save-keyring`)
+- Environment variables (`UNIVESP_USERNAME`, `UNIVESP_PASSWORD`)
+- Standard input (`univesp auth login -u 20000001@aluno.univesp.br --password-stdin`)
+
+Check or clear the cached session:
+
+```bash
 univesp auth status --check
+univesp auth logout
+```
 
-# 2. Daily academic briefing
-univesp audit
-univesp --format markdown audit
-univesp --format json audit | jq '.deadlines'
+## Usage
 
-# 3. Inspect courses, structure, materials, and grades
+Anywhere a command takes a `<course>`, you can pass the Moodle course ID (`20129`), the discipline code (`DPA005`), or part of the name (`matematica`).
+
+### Courses, pages, and grades
+
+```bash
 univesp courses list
 univesp courses list --filter allincludinghidden
 univesp courses show DPA005
 univesp courses show COM170 --pending-only
+univesp courses page 292636
+univesp courses quiz 292653
 univesp courses materials DPA005 --section S7
 univesp grades
 univesp grades DPA005
+```
 
-# 4. Deadlines, calendar, notices, and inbox
+### Deadlines, notices, and inbox
+
+```bash
 univesp deadlines
 univesp deadlines --month 2026-12
 univesp notices
 univesp notices DPA005 --read 238961
 univesp inbox notifications --unread
 univesp inbox messages
-
-# 5. Compare against local Obsidian vault & download official artifacts
-univesp courses diff DPA005 "/path/to/vault/05 Projects/univesp/Disciplina_Paulista_Acessibilidade_Inclusao_DPA005"
-univesp courses export DPA005 --out ./DPA005_snapshot.md
-univesp download cert DPA005 --out ./downloads
-univesp download pdfs DPA005 --section S7 --out ./downloads/s7
-univesp download transcripts DPA005 --section S8 --out ./downloads/transcripts
-
-# 6. Cache control
-univesp cache status
-univesp cache clear
-univesp --no-cache grades DPA005
+univesp inbox messages --read 166016
 ```
 
----
+### Daily summary
 
-## Security Model
+Pulls active courses, pending activities, deadlines, unread inbox counts, recent notices, grades, and available certificates in one shot:
 
-See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the complete architecture decision records (ADRs) and threat model. Key guarantees:
+```bash
+univesp audit
+univesp -f markdown audit
+univesp -f json audit | jq '.deadlines'
+```
 
-| Control | Implementation |
-| :--- | :--- |
-| **No CLI password exposure** | Password flags are intentionally omitted; use Keyring, env vars, masked prompt, or `--password-stdin`. |
-| **Encrypted sessions at rest** | `session.enc` encrypted with Fernet (AES-128-CBC + HMAC-SHA256) using atomic `0600` temp-file replacement inside a `0700` XDG state dir. |
-| **Zero-leak logging** | `RedactingFilter` scrubs passwords, `sesskey`, `MoodleSession`, `SimpleSAML`, `SAMLResponse`, and `AuthState` even under `-v` debug mode. |
-| **Per-hop SSRF & cookie guard** | `follow_redirects=False` with explicit per-hop host validation; session cookies are pinned strictly to `ava.univesp.br` and never sent to external/CDN hosts. |
-| **Path-traversal & size guards** | Downloaded filenames are sanitized and verified with `Path.resolve().is_relative_to(dest_dir)`; streaming downloads enforce `UNIVESP_MAX_DOWNLOAD_BYTES` (default 100 MiB). |
-| **Fail-closed bot/SSO detection** | CAPTCHA/Turnstile and Microsoft Entra SSO routes fail closed with explicit actionable errors (`ExitCode.AUTH_ERROR = 2`). |
+### Downloads, export, and local diff
 
----
+```bash
+# Official certificate PDF (checks %PDF- header)
+univesp download cert DPA005 --out ./downloads
 
-## Exit Codes
+# PDFs and slides from a course or section
+univesp download pdfs DPA005 --section S7 --out ./downloads/s7
 
-| Code | Meaning |
-| ---: | :--- |
-| `0` | Success |
-| `1` | Generic unexpected error |
-| `2` | Authentication / session / CAPTCHA error |
-| `3` | Network / timeout / HTTP 5xx error |
-| `4` | Requested resource not found |
-| `5` | Security boundary violation (disallowed host, non-HTTPS, path traversal, size cap) |
-| `6` | Moodle AJAX API or HTML parse error |
-| `7` | Ambiguous fuzzy course query |
+# Portuguese YouTube subtitles via yt-dlp -> timestamped Markdown
+univesp download transcripts DPA005 --section S8 --out ./downloads/transcripts
 
----
+# Export a course overview to Markdown (YAML frontmatter, no H1) or JSON
+univesp courses export DPA005 --out ./DPA005.md
 
-## Configuration Environment Variables
+# Check which AVA videos and PDFs are missing from local Markdown folders
+univesp courses diff DPA005 ./notes/DPA005 ./summaries/DPA005
+```
 
-- `UNIVESP_USERNAME` / `UNIVESP_PASSWORD` — non-interactive credentials fallback
-- `UNIVESP_STATE_DIR` / `UNIVESP_CACHE_DIR` / `UNIVESP_CONFIG_DIR` — override XDG directories
-- `UNIVESP_TIMEOUT` (default `25.0`), `UNIVESP_CONNECT_TIMEOUT` (default `12.0`), `UNIVESP_MAX_RETRIES` (default `3`)
-- `UNIVESP_SESSION_TTL` (default `43200` seconds / 12h)
-- `UNIVESP_MAX_DOWNLOAD_BYTES` (default `104857600` / 100 MiB)
-- `UNIVESP_NO_CACHE=1` — disable SQLite read-through cache globally
+### Output formats and cache
+
+All read commands accept `-f table` (default), `-f json`, or `-f markdown`. Data goes to `stdout`, errors and `-v` debug logs go to `stderr`.
+
+Responses are cached in a local SQLite database (`~/.cache/univesp-cli/cache.sqlite3`) with short per-endpoint TTLs so repeated lookups don't hit AVA every time.
+
+```bash
+univesp --no-cache grades DPA005
+univesp cache status
+univesp cache clear
+```
+
+## Notes on security and storage
+
+- Session cookies and `sesskey` are encrypted at rest with Fernet (`~/.local/state/univesp-cli/session.enc`, mode `0600` inside a `0700` directory). The key is stored in the OS keyring when available, or in a `0600` keyfile on headless Linux.
+- Redirects are checked hop-by-hop (`follow_redirects=False`). Auth requests only talk to `ava.univesp.br` and `login.univesp.br`. Downloads default to `*.univesp.br` (override with `--allow-external`), never send AVA cookies to other hosts, sanitize filenames against path traversal, and cap file size at 100 MiB.
+- Debug logging (`-v`) redacts passwords, `sesskey`, `MoodleSession`, `SimpleSAML`, and `SAMLResponse`.
+- If a login page shows a CAPTCHA or anti-bot check, the CLI stops with exit code `2`.
+
+More design notes are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
+
+## Environment variables
+
+| Variable | Default | Purpose |
+| :--- | :--- | :--- |
+| `UNIVESP_USERNAME` | — | Student email or CPF |
+| `UNIVESP_PASSWORD` | — | Account password |
+| `UNIVESP_STATE_DIR` | XDG state dir | Where encrypted session files live |
+| `UNIVESP_CACHE_DIR` | XDG cache dir | Where `cache.sqlite3` lives |
+| `UNIVESP_TIMEOUT` | `25.0` | HTTP read timeout (seconds) |
+| `UNIVESP_CONNECT_TIMEOUT` | `12.0` | HTTP connect timeout (seconds) |
+| `UNIVESP_MAX_RETRIES` | `3` | Retry count on timeouts / 5xx |
+| `UNIVESP_SESSION_TTL` | `43200` | Session cache TTL (seconds) |
+| `UNIVESP_MAX_DOWNLOAD_BYTES` | `104857600` | Max single download size (100 MiB) |
+| `UNIVESP_NO_CACHE` | `0` | Set to `1` to disable SQLite cache |
+
+## Exit codes
+
+- `0` OK
+- `1` Generic error
+- `2` Auth, session, or CAPTCHA error
+- `3` Network or timeout error
+- `4` Resource not found
+- `5` Security policy violation (disallowed host, non-HTTPS, path traversal, size limit)
+- `6` Moodle API or HTML parse error
+- `7` Ambiguous course match
+
+## Development
+
+```bash
+pip install -e ".[media,dev]"
+ruff check src tests
+mypy src
+pytest            # offline unit tests
+pytest -m live    # live smoke test against ava.univesp.br
+```
+
+## License
+
+MIT
