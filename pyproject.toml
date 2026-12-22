@@ -1,0 +1,106 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "univesp-cli"
+version = "0.1.0"
+description = "Secure, API-first command-line client for AVA UNIVESP (Moodle Workplace) with encrypted session caching, structured exports, and academic auditing."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+authors = [
+  { name = "Gustavo Saturnino" },
+]
+keywords = ["univesp", "moodle", "cli", "education", "ava", "saml", "academic"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Education",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Programming Language :: Python :: 3.12",
+  "Topic :: Education",
+  "Topic :: Utilities",
+  "Typing :: Typed",
+]
+
+dependencies = [
+  "httpx>=0.27.0",
+  "typer>=0.12.0",
+  "rich>=13.7.0",
+  "pydantic>=2.7.0",
+  "beautifulsoup4>=4.12.0",
+  "lxml>=5.2.0",
+  "cryptography>=42.0.0",
+  "keyring>=25.0.0",
+  "platformdirs>=4.2.0",
+]
+
+[project.optional-dependencies]
+media = [
+  "yt-dlp>=2024.12.0",
+  "pypdf>=4.2.0",
+]
+dev = [
+  "pytest>=8.0.0",
+  "pytest-cov>=5.0.0",
+  "respx>=0.21.0",
+  "ruff>=0.6.0",
+  "mypy>=1.11.0",
+  "types-beautifulsoup4>=4.12.0",
+]
+
+[project.scripts]
+univesp = "univesp_cli.cli.app:main"
+univesp-cli = "univesp_cli.cli.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/univesp_cli"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = [
+  "E",
+  "F",
+  "W",
+  "I",
+  "UP",
+  "B",
+  "C4",
+  "SIM",
+  "S",
+  "RUF",
+]
+ignore = [
+  "S101",  # assert allowed in tests (per-file ignore also set)
+  "B008",  # typer.Option/Argument calls in function defaults are idiomatic
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S105", "S106", "S108", "E501", "RUF001"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_return_any = true
+warn_unused_configs = true
+disallow_untyped_defs = true
+packages = ["univesp_cli"]
+mypy_path = "src"
+
+[[tool.mypy.overrides]]
+module = ["keyring.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra --strict-markers -m 'not live'"
+markers = [
+  "live: integration tests hitting live ava.univesp.br (opt-in via -m live)",
+]

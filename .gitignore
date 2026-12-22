@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.eggs/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Testing & linters
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local secrets / state / downloads
+.env
+.env.*
+*.key
+*.cookie
+*.session
+downloads/
+output/
+*.pdf
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/
